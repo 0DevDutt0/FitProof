@@ -1,7 +1,13 @@
 import { z } from "zod";
 
+// Zod would test whether it may run text as code, which is faster. Our security
+// policy forbids that, and the browser would report it on every visit.
+z.config({ jitless: true });
+
 export const RESUME_MAX_CHARS = 12_000;
 export const JOB_POST_MAX_CHARS = 8_000;
+/** Room for both texts even if JSON writes every character as \u0000. */
+export const REQUEST_MAX_BYTES = 6 * (RESUME_MAX_CHARS + JOB_POST_MAX_CHARS) + 1_000;
 export const MAX_MUST_HAVES = 30;
 
 const nonBlank = z.string().trim().min(1);
@@ -53,15 +59,22 @@ export const checkedMustHaveSchema = z.discriminatedUnion("status", [
   }),
 ]);
 
-/** What the visitor sees. */
-export const checkResultSchema = z.strictObject({
-  mustHaves: z.array(checkedMustHaveSchema),
-});
+/**
+ * What the visitor sees. `rejected` counts the must-haves that the AI listed but
+ * the job post does not contain. An empty list always means the AI found none.
+ */
+export const checkResultSchema = z
+  .strictObject({
+    mustHaves: z.array(checkedMustHaveSchema),
+    rejected: z.int().min(0),
+  })
+  .refine(({ mustHaves, rejected }) => mustHaves.length > 0 || rejected === 0);
 
 /** What the API sends when a check fails. The message is for the visitor. */
 export const apiErrorSchema = z.strictObject({
   error: z.strictObject({
     code: z.enum([
+      "wrong_origin",
       "invalid_input",
       "visitor_limit",
       "free_limit",

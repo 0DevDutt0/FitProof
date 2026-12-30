@@ -1,7 +1,9 @@
 import { AllModelsFailedError } from "@/lib/ask-model";
 import { ConfigError } from "@/lib/env";
+import { isJson, isSameOrigin, readText } from "@/lib/request-guard";
 import { runCheck } from "@/lib/run-check";
 import {
+  REQUEST_MAX_BYTES,
   checkRequestSchema,
   type ApiError,
   type CheckRequest,
@@ -10,8 +12,16 @@ import { CHECKS_PER_DAY, countVisit, saveRun } from "@/lib/store";
 import { readVisitor } from "@/lib/visitor";
 
 export async function POST(request: Request): Promise<Response> {
+  // First, so another website can't use up a visitor's checks or the AI quota.
+  if (!isSameOrigin(request.headers)) {
+    return fail(
+      403,
+      "wrong_origin",
+      "This request did not come from the FitProof page. Please reload the page and try again.",
+    );
+  }
   const input = await readInput(request);
-  if ("problem" in input) return fail(400, "invalid_input", input.problem);
+  if ("problem" in input) return fail(input.status, "invalid_input", input.problem);
 
   try {
     const startedAt = performance.now();
@@ -41,7 +51,9 @@ export async function POST(request: Request): Promise<Response> {
         : fail(
             502,
             "model_failed",
-            "The AI service did not give a usable answer. Please try again.",
+            error.quotesRejected
+              ? "The AI listed requirements that are not in your job post, so its answer was not used. Please try again."
+              : "The AI service did not give a usable answer. Please try again.",
           );
     }
     logSafely("Check failed", error);
@@ -55,19 +67,28 @@ export async function POST(request: Request): Promise<Response> {
 
 async function readInput(
   request: Request,
-): Promise<{ data: CheckRequest } | { problem: string }> {
+): Promise<{ data: CheckRequest } | { status: number; problem: string }> {
   const unreadable = "The request could not be read. Please try again.";
+  if (!isJson(request.headers)) return { status: 415, problem: unreadable };
+
   let body: unknown;
   try {
-    body = await request.json();
+    const text = await readText(request, REQUEST_MAX_BYTES);
+    if (text === null) {
+      return {
+        status: 413,
+        problem: "The resume and job post are too long. Please shorten them.",
+      };
+    }
+    body = JSON.parse(text);
   } catch {
-    return { problem: unreadable };
+    return { status: 400, problem: unreadable };
   }
   const parsed = checkRequestSchema.safeParse(body);
   if (parsed.success) return { data: parsed.data };
   // Issues with a path belong to a field and have a message we wrote.
   const issue = parsed.error.issues.find(({ path }) => path.length > 0);
-  return { problem: issue?.message ?? unreadable };
+  return { status: 400, problem: issue?.message ?? unreadable };
 }
 
 function fail(

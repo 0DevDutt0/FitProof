@@ -5,6 +5,7 @@ import {
   askModel,
   type Provider,
 } from "@/lib/ask-model";
+import type { ModelOutput } from "@/lib/schemas";
 
 const prompt = { system: "s", user: "u" };
 const good = JSON.stringify({
@@ -30,9 +31,12 @@ function fake(name: Provider["name"], ...replies: (string | Error)[]) {
 async function run(
   gemini: ReturnType<typeof fake>,
   groq: ReturnType<typeof fake>,
+  check: (output: ModelOutput) => unknown = (output) => output,
 ) {
   const chain = [gemini.provider, gemini.provider, groq.provider];
-  const result = await askModel(prompt, chain).catch((error: unknown) => error);
+  const result = await askModel(prompt, chain, check).catch(
+    (error: unknown) => error,
+  );
   return { result, calls: [gemini.calls(), groq.calls()] };
 }
 const outcomes = (result: unknown) =>
@@ -43,7 +47,7 @@ const outcomes = (result: unknown) =>
 describe("askModel", () => {
   test("uses the first valid answer", async () => {
     const { result, calls } = await run(fake("gemini", good), fake("groq"));
-    expect(result).toMatchObject({ output: JSON.parse(good), provider: "gemini" });
+    expect(result).toMatchObject({ result: JSON.parse(good), provider: "gemini" });
     expect(calls).toEqual([1, 0]);
   });
 
@@ -84,6 +88,29 @@ describe("askModel", () => {
     },
   );
 
+  test("asks again when nothing in the answer holds up", async () => {
+    const madeUp = good.replaceAll("Go", "Cobol");
+    const { result, calls } = await run(
+      fake("gemini", madeUp, good),
+      fake("groq"),
+      (output) => (output.mustHaves[0]?.jobQuote === "Go" ? "RESULT" : null),
+    );
+    expect(result).toMatchObject({ result: "RESULT", provider: "gemini" });
+    expect(calls).toEqual([2, 0]);
+    expect(outcomes(result)).toEqual(["gemini:rejected", "gemini:ok"]);
+  });
+
+  test("says so when well-formed answers did not hold up", async () => {
+    const { result } = await run(
+      fake("gemini", good, wrongShape),
+      fake("groq", good),
+      () => null,
+    );
+    expect(result).toBeInstanceOf(AllModelsFailedError);
+    expect(result).toMatchObject({ freeLimitReached: false, quotesRejected: true });
+    expect(outcomes(result)).toEqual(["gemini:rejected", "gemini:invalid", "groq:rejected"]);
+  });
+
   test("reports how long each call took", async () => {
     const { result } = await run(fake("gemini", good), fake("groq"));
     const [call] = (result as { calls: { ms: number }[] }).calls;
@@ -106,7 +133,7 @@ describe("askModel", () => {
       fake("groq", wrongShape),
     );
     expect(result).toBeInstanceOf(AllModelsFailedError);
-    expect(result).toMatchObject({ freeLimitReached: false });
+    expect(result).toMatchObject({ freeLimitReached: false, quotesRejected: false });
   });
 
   test("does not hide a bug as a provider failure", async () => {

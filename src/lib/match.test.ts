@@ -73,6 +73,16 @@ describe("checkQuotes", () => {
     ).toEqual(["Go"]);
   });
 
+  test("counts the must-haves it dropped", () => {
+    const claim = (jobQuote: string): Item => ({ jobQuote, status: "missing", resumeQuote: null });
+    const rejected = (...quotes: string[]) =>
+      checkQuotes({ mustHaves: quotes.map(claim) }, { resume, jobPost }).rejected;
+    expect(rejected("Go", "Rust", "Docker", "Cobol")).toBe(2);
+    expect(rejected("Rust", "Cobol")).toBe(2);
+    expect(rejected("Go")).toBe(0);
+    expect(rejected()).toBe(0);
+  });
+
   test("shows the must-have as the job post has it", () => {
     const [item] = check({
       jobQuote: "Go. You need Kubernetes",

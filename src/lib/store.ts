@@ -1,11 +1,11 @@
 import { createHmac } from "node:crypto";
 import { MongoClient, type Db } from "mongodb";
-import { ConfigError, requireEnv } from "@/lib/env";
+import { requireEnv, requireSecret } from "@/lib/env";
 import type { CompletedCheck } from "@/lib/run-check";
 
 export const CHECKS_PER_DAY = 10;
+export const RUN_RETENTION_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1_000;
-const MIN_SECRET_CHARS = 32;
 
 type Visit = { _id: string; count: number; expiresAt: Date };
 
@@ -45,12 +45,7 @@ export async function closeDb(): Promise<void> {
 
 /** Counts one check for this visitor. False means today's limit is used up. */
 export async function countVisit(ip: string, now: Date): Promise<boolean> {
-  const secret = requireEnv("IP_HASH_SECRET");
-  if (secret.length < MIN_SECRET_CHARS) {
-    throw new ConfigError(
-      `IP_HASH_SECRET needs at least ${MIN_SECRET_CHARS} characters.`,
-    );
-  }
+  const secret = requireSecret("IP_HASH_SECRET");
   // The day is part of the code, so visits can't be linked across days.
   const day = now.toISOString().slice(0, 10);
   const code = createHmac("sha256", secret).update(`${day} ${ip}`).digest("hex");
@@ -67,7 +62,11 @@ export async function countVisit(ip: string, now: Date): Promise<boolean> {
   return visit !== null && visit.count <= CHECKS_PER_DAY;
 }
 
-/** Saves counts and timings only. Quotes are pasted text, so they stay out. */
+/**
+ * Saves counts and timings only. Quotes are pasted text, so they stay out.
+ * MongoDB deletes each record once it is RUN_RETENTION_DAYS old. It does that
+ * in the background, so a record can stay a little longer.
+ */
 export async function saveRun(
   { result, provider, calls }: CompletedCheck,
   totalMs: number,
@@ -75,7 +74,12 @@ export async function saveRun(
 ): Promise<void> {
   const counts = { covered: 0, partial: 0, missing: 0 };
   for (const { status } of result.mustHaves) counts[status]++;
-  await (await getDb())
-    .collection("runs")
-    .insertOne({ createdAt: now, provider, counts, calls, totalMs });
+  const runs = (await getDb()).collection("runs");
+  // First, so nothing is saved that would never be deleted. It does nothing
+  // when the index is there, and fails if one with another time limit is.
+  await runs.createIndex(
+    { createdAt: 1 },
+    { expireAfterSeconds: (RUN_RETENTION_DAYS * DAY_MS) / 1_000 },
+  );
+  await runs.insertOne({ createdAt: now, provider, counts, calls, totalMs });
 }

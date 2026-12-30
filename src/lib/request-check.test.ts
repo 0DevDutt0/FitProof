@@ -6,6 +6,7 @@ afterEach(() => vi.unstubAllGlobals());
 const input = { resume: "Built APIs in Go", jobPost: "Go", confirmed: true } as const;
 const result = {
   mustHaves: [{ jobQuote: "Go", status: "covered", resumeQuote: "Built APIs in Go" }],
+  rejected: 0,
 };
 function serverReplies(reply: () => Response | Promise<Response>) {
   const fetchMock = vi.fn((url: string, init: RequestInit) => {
@@ -39,7 +40,12 @@ describe("requestCheck", () => {
   test.each([
     ["an HTML error page", () => new Response("<h1>504</h1>", { status: 504 })],
     ["a result without proof", () =>
-      Response.json({ mustHaves: [{ jobQuote: "Go", status: "covered", resumeQuote: null }] })],
+      Response.json({
+        mustHaves: [{ jobQuote: "Go", status: "covered", resumeQuote: null }],
+        rejected: 0,
+      })],
+    ["an empty result that hides rejected must-haves", () =>
+      Response.json({ mustHaves: [], rejected: 3 })],
   ])("explains %s", async (_, reply) => {
     serverReplies(reply);
     expect(await requestCheck(input)).toEqual({

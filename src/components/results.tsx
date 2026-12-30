@@ -37,7 +37,7 @@ const STATUS: Record<Status, { label: string; color: string; icon: ReactNode }> 
 };
 
 export function Results({
-  result: { mustHaves },
+  result: { mustHaves, rejected },
   headingRef,
 }: {
   result: CheckResult;
@@ -61,8 +61,8 @@ export function Results({
 
       {mustHaves.length === 0 ? (
         <p className="mt-2 max-w-prose text-ink-soft">
-          The job post doesn&apos;t seem to list any requirements. Check that
-          you pasted all of it.
+          The AI did not find any requirements in the job post. Check that you
+          pasted all of it.
         </p>
       ) : (
         <>
@@ -71,6 +71,13 @@ export function Results({
             quotes are checked word for word, but the AI can misjudge how well
             they fit, so read them yourself.
           </p>
+          {rejected > 0 && (
+            <p className="mt-2 max-w-prose text-ink-soft">
+              The AI listed {rejected} more, but not in the job post&apos;s own
+              words, so FitProof left {rejected === 1 ? "it" : "them"} out. This
+              list may be incomplete.
+            </p>
+          )}
           <ul className="mt-6 divide-y divide-line border-y border-line">
             {mustHaves.map((item, index) => (
               <MustHave key={index} item={item} />

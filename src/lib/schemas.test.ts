@@ -1,12 +1,30 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi } from "vitest";
 import {
   JOB_POST_MAX_CHARS,
   MAX_MUST_HAVES,
+  REQUEST_MAX_BYTES,
   RESUME_MAX_CHARS,
   checkRequestSchema,
   checkResultSchema,
   modelOutputSchema,
 } from "@/lib/schemas";
+
+// Runs before the imports above, so it sees what they do while they load.
+const builtFromText = vi.hoisted(() => {
+  const calls: unknown[][] = [];
+  globalThis.Function = new Proxy(Function, {
+    construct(target, args) {
+      calls.push(args);
+      return Reflect.construct(target, args);
+    },
+  });
+  return calls;
+});
+
+test("never tries to run text as code, which our security policy reports", () => {
+  checkRequestSchema.safeParse({});
+  expect(builtFromText).toEqual([]);
+});
 
 describe("checkRequestSchema", () => {
   const valid = {
@@ -42,6 +60,19 @@ describe("checkRequestSchema", () => {
   test("uses the approved limits", () => {
     expect(RESUME_MAX_CHARS).toBe(12_000);
     expect(JOB_POST_MAX_CHARS).toBe(8_000);
+  });
+
+  test("the longest valid request fits in the byte limit", () => {
+    // JSON writes this character as \u0001, so it takes six bytes.
+    const longest = {
+      resume: "\u0001".repeat(RESUME_MAX_CHARS),
+      jobPost: "\u0001".repeat(JOB_POST_MAX_CHARS),
+      confirmed: true,
+    };
+    expect(checkRequestSchema.safeParse(longest).success).toBe(true);
+    const bytes = Buffer.byteLength(JSON.stringify(longest));
+    expect(bytes).toBeGreaterThan(120_000);
+    expect(bytes).toBeLessThanOrEqual(REQUEST_MAX_BYTES);
   });
 
   test.each([false, undefined])(
@@ -123,7 +154,7 @@ describe("modelOutputSchema", () => {
 describe("checkResultSchema", () => {
   const base = { jobQuote: "Go" };
   const accepts = (item: unknown) =>
-    checkResultSchema.safeParse({ mustHaves: [item] }).success;
+    checkResultSchema.safeParse({ mustHaves: [item], rejected: 0 }).success;
 
   test.each(["covered", "partial"])("%s needs a resume quote", (status) => {
     expect(accepts({ ...base, status, resumeQuote: "APIs in Go" })).toBe(true);
@@ -134,5 +165,13 @@ describe("checkResultSchema", () => {
   test("missing cannot carry a resume quote", () => {
     expect(accepts({ ...base, status: "missing", resumeQuote: null })).toBe(true);
     expect(accepts({ ...base, status: "missing", resumeQuote: "Go" })).toBe(false);
+  });
+
+  test("an empty list means none were found, never that all were rejected", () => {
+    const empty = (rejected?: number) =>
+      checkResultSchema.safeParse({ mustHaves: [], rejected }).success;
+    expect(empty(0)).toBe(true);
+    expect(empty(2)).toBe(false);
+    expect(empty(undefined)).toBe(false);
   });
 });

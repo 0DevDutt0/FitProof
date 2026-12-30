@@ -44,3 +44,11 @@ Nice to have
 What we offer
 - Remote work and a yearly learning budget`,
 };
+
+/** True when loading the sample would replace something the visitor wrote. */
+export function replacesOwnText(texts: { resume: string; jobPost: string }): boolean {
+  return (["resume", "jobPost"] as const).some((field) => {
+    const text = texts[field].trim();
+    return text !== "" && text !== SAMPLE[field];
+  });
+}

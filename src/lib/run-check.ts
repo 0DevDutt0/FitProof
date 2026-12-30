@@ -19,9 +19,10 @@ export async function runCheck(
     resume: removeContactDetails(pasted.resume),
     jobPost: removeContactDetails(pasted.jobPost),
   };
-  const { output, provider, calls } = await askModel(
-    buildPrompt(texts),
-    modelChain(options),
-  );
-  return { result: checkQuotes(output, texts), provider, calls };
+  return askModel(buildPrompt(texts), modelChain(options), (output) => {
+    const result = checkQuotes(output, texts);
+    // An answer that was all made up must not pass for an empty job post.
+    const allRejected = result.mustHaves.length === 0 && result.rejected > 0;
+    return allRejected ? null : result;
+  });
 }

@@ -1,32 +1,26 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useReducer, useRef, useState, type FormEvent } from "react";
 import { PrivacyNote } from "@/components/privacy-note";
 import { Results } from "@/components/results";
+import { EMPTY_CHECK, updateCheck } from "@/lib/check-state";
 import { requestCheck } from "@/lib/request-check";
-import { SAMPLE } from "@/lib/sample";
+import { replacesOwnText } from "@/lib/sample";
 import {
   JOB_POST_MAX_CHARS,
   RESUME_MAX_CHARS,
   checkRequestSchema,
-  type CheckResult,
 } from "@/lib/schemas";
 
 type Field = "resume" | "jobPost" | "confirmed";
-type Outcome =
-  | { state: "idle" }
-  | { state: "checking" }
-  | { state: "done"; result: CheckResult }
-  | { state: "failed"; problem: string };
 
 export function CheckForm() {
-  const [resume, setResume] = useState("");
-  const [jobPost, setJobPost] = useState("");
+  const [check, update] = useReducer(updateCheck, EMPTY_CHECK);
   const [confirmed, setConfirmed] = useState(false);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
-  const [outcome, setOutcome] = useState<Outcome>({ state: "idle" });
   const [notice, setNotice] = useState("");
   const resultsHeading = useRef<HTMLHeadingElement>(null);
+  const { resume, jobPost, outcome } = check;
   const checking = outcome.state === "checking";
 
   // Bring the results into view, for keyboard and screen reader users too.
@@ -39,14 +33,14 @@ export function CheckForm() {
   }
 
   function loadSample() {
-    const pasted = (resume || jobPost) && resume !== SAMPLE.resume;
-    if (pasted && !window.confirm("Replace the text you pasted with the sample?")) {
+    if (
+      replacesOwnText(check) &&
+      !window.confirm("Replace the text you pasted with the sample?")
+    ) {
       return;
     }
-    setResume(SAMPLE.resume);
-    setJobPost(SAMPLE.jobPost);
+    update({ type: "sampleLoaded" });
     setErrors({});
-    setOutcome({ state: "idle" });
     setNotice("Sample added. Tick the box, then check the match.");
   }
 
@@ -62,7 +56,7 @@ export function CheckForm() {
         found[path[0] as Field] ??= message;
       }
       setErrors(found);
-      setOutcome({ state: "idle" });
+      update({ type: "refused" });
       const first = (["resume", "jobPost", "confirmed"] as const).find(
         (field) => found[field],
       );
@@ -71,13 +65,9 @@ export function CheckForm() {
     }
 
     setErrors({});
-    setOutcome({ state: "checking" });
+    update({ type: "sent", request: input.data });
     const answer = await requestCheck(input.data);
-    setOutcome(
-      "result" in answer
-        ? { state: "done", result: answer.result }
-        : { state: "failed", problem: answer.problem },
-    );
+    update({ type: "answered", request: input.data, answer });
   }
 
   return (
@@ -107,8 +97,8 @@ export function CheckForm() {
             value={resume}
             error={errors.resume}
             disabled={checking}
-            onChange={(value) => {
-              setResume(value);
+            onChange={(text) => {
+              update({ type: "edited", field: "resume", text });
               clearError("resume");
             }}
           />
@@ -119,8 +109,8 @@ export function CheckForm() {
             value={jobPost}
             error={errors.jobPost}
             disabled={checking}
-            onChange={(value) => {
-              setJobPost(value);
+            onChange={(text) => {
+              update({ type: "edited", field: "jobPost", text });
               clearError("jobPost");
             }}
           />
@@ -167,6 +157,8 @@ export function CheckForm() {
       <p role="status" className="mt-4 text-ink-soft">
         {checking &&
           "Finding the must-haves and checking every quote. This usually takes a few seconds, but can take up to a minute."}
+        {outcome.state === "outdated" &&
+          "The text has changed, so the last check no longer applies. Check the match again."}
       </p>
 
       {outcome.state === "failed" && (

@@ -10,7 +10,8 @@ type FailureKind = "rate_limited" | "timeout" | "failed";
 export type ModelCall = {
   provider: ProviderName;
   ms: number;
-  outcome: "ok" | "invalid" | FailureKind;
+  /** Invalid: the wrong shape. Rejected: nothing it lists is in the job post. */
+  outcome: "ok" | "invalid" | "rejected" | FailureKind;
 };
 
 export interface Provider {
@@ -32,23 +33,27 @@ export class ProviderError extends Error {
 
 export class AllModelsFailedError extends Error {
   readonly freeLimitReached: boolean;
+  readonly quotesRejected: boolean;
 
   constructor(readonly calls: ModelCall[]) {
     super("Every model call failed");
     this.name = "AllModelsFailedError";
     this.freeLimitReached = calls.some((c) => c.outcome === "rate_limited");
+    this.quotesRejected = calls.some((c) => c.outcome === "rejected");
   }
 }
 
 /**
- * Tries each provider in `chain` until one gives a valid answer. List a
- * provider twice to retry it after an invalid answer. If a provider fails
+ * Tries each provider in `chain` until one gives a usable answer. `check` turns
+ * a well-formed answer into the result, or null if nothing in it holds up. List
+ * a provider twice to retry it after an unusable answer. If a provider fails
  * outright, its remaining turns are skipped.
  */
-export async function askModel(
+export async function askModel<Result>(
   prompt: Prompt,
   chain: Provider[],
-): Promise<{ output: ModelOutput; provider: ProviderName; calls: ModelCall[] }> {
+  check: (output: ModelOutput) => Result | null,
+): Promise<{ result: Result; provider: ProviderName; calls: ModelCall[] }> {
   const calls: ModelCall[] = [];
   const down = new Set<Provider>();
 
@@ -65,8 +70,13 @@ export async function askModel(
     try {
       const signal = AbortSignal.timeout(CALL_TIMEOUT_MS);
       const output = parseOutput(await provider.generate(prompt, signal));
-      record(output ? "ok" : "invalid");
-      if (output) return { output, provider: provider.name, calls };
+      if (output === null) {
+        record("invalid");
+        continue;
+      }
+      const result = check(output);
+      record(result === null ? "rejected" : "ok");
+      if (result !== null) return { result, provider: provider.name, calls };
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error;
       record(error.kind);

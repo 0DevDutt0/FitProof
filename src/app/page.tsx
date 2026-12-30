@@ -1,4 +1,5 @@
 import { CheckForm } from "@/components/check-form";
+import { StorageNote } from "@/components/storage-note";
 
 export default function Home() {
   return (
@@ -19,11 +20,7 @@ export default function Home() {
       </main>
 
       <footer className="mt-12 border-t border-line pt-6 text-sm text-ink-soft">
-        <p className="max-w-2xl">
-          FitProof never saves your resume or job post. It saves how many
-          must-haves matched, how long the check took, and a scrambled code
-          that counts your checks and is deleted within about a day.
-        </p>
+        <StorageNote />
       </footer>
     </div>
   );
