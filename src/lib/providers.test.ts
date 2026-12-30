@@ -1,65 +1,20 @@
-import { createServer, type Server, type ServerResponse } from "node:http";
-import type { AddressInfo } from "node:net";
 import { inspect } from "node:util";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ProviderError } from "@/lib/ask-model";
 import { modelChain } from "@/lib/providers";
+import { sendAnswer, sendJson, startFakeModels } from "@/test/fake-models";
 
-// The real SDKs talk to a fake server on this machine, never to the internet.
-type Request = { url: string; headers: NodeJS.Dict<string | string[]>; body: string };
-let server: Server;
-let requests: Request[];
-let respond: (res: ServerResponse, request: Request) => void;
-
+let models: Awaited<ReturnType<typeof startFakeModels>>;
 beforeEach(async () => {
-  requests = [];
-  server = createServer((req, res) => {
-    let body = "";
-    req.on("data", (chunk) => (body += chunk));
-    req.on("end", () => {
-      const request = { url: req.url ?? "", headers: req.headers, body };
-      requests.push(request);
-      respond(res, request);
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  vi.stubEnv("GOOGLE_GEMINI_BASE_URL", url);
-  vi.stubEnv("GROQ_BASE_URL", url);
-  vi.stubEnv("GEMINI_API_KEY", "test-gemini-key");
-  vi.stubEnv("GROQ_API_KEY", "test-groq-key");
+  models = await startFakeModels();
 });
+afterEach(() => models.stop());
 
-afterEach(async () => {
-  vi.unstubAllEnvs();
-  server.closeAllConnections();
-  await new Promise((resolve) => server.close(resolve));
-});
-
-const json = (res: ServerResponse, status: number, body: unknown) => {
-  res.writeHead(status, { "content-type": "application/json" });
-  res.end(JSON.stringify(body));
-};
 const prompt = { system: "SYSTEM-TEXT", user: "PASTED-TEXT" };
 const provider = (name: "gemini" | "groq") =>
   modelChain({ geminiAllowed: true }).find((p) => p.name === name)!;
 const call = (name: "gemini" | "groq", ms = 5_000) =>
   provider(name).generate(prompt, AbortSignal.timeout(ms));
-
-const replies = {
-  gemini: (text: string) => ({
-    candidates: [
-      { content: { role: "model", parts: [{ text }] }, finishReason: "STOP" },
-    ],
-  }),
-  groq: (content: string) => ({
-    id: "1",
-    object: "chat.completion",
-    choices: [
-      { index: 0, message: { role: "assistant", content }, finish_reason: "stop" },
-    ],
-  }),
-};
 
 describe("modelChain", () => {
   const names = (geminiAllowed: boolean) =>
@@ -86,10 +41,10 @@ describe("modelChain", () => {
 
 describe("Gemini request", () => {
   test("sends the prompt and schema, and returns the text", async () => {
-    respond = (res) => json(res, 200, replies.gemini("ANSWER"));
+    models.respond = (res, request) => sendAnswer(res, request, "ANSWER");
     expect(await call("gemini")).toBe("ANSWER");
 
-    const [request] = requests;
+    const [request] = models.requests;
     expect(request?.url).toContain("gemini-3.5-flash-lite:generateContent");
     expect(request?.headers["x-goog-api-key"]).toBe("test-gemini-key");
     const body = JSON.parse(request!.body);
@@ -106,10 +61,10 @@ describe("Gemini request", () => {
 
 describe("Groq request", () => {
   test("sends the prompt and schema, and returns the text", async () => {
-    respond = (res) => json(res, 200, replies.groq("ANSWER"));
+    models.respond = (res, request) => sendAnswer(res, request, "ANSWER");
     expect(await call("groq")).toBe("ANSWER");
 
-    const [request] = requests;
+    const [request] = models.requests;
     expect(request?.headers.authorization).toBe("Bearer test-groq-key");
     const body = JSON.parse(request!.body);
     expect(body.model).toBe("openai/gpt-oss-120b");
@@ -144,18 +99,18 @@ describe.each(["gemini", "groq"] as const)("%s failures", (name) => {
     [503, "failed"],
     [401, "failed"],
   ])("status %i is %s, with no hidden retries", async (status, kind) => {
-    respond = (res) => json(res, status, { error: { message: "no" } });
+    models.respond = (res) => sendJson(res, status, { error: { message: "no" } });
     await expect(call(name)).rejects.toMatchObject({ kind });
-    expect(requests).toHaveLength(1);
+    expect(models.requests).toHaveLength(1);
   });
 
   test("a server that never answers is a timeout", async () => {
-    respond = () => {};
+    models.respond = () => {};
     await expect(call(name, 100)).rejects.toMatchObject({ kind: "timeout" });
   });
 
   test("a server that stops halfway through is a timeout", async () => {
-    respond = (res) => {
+    models.respond = (res) => {
       res.writeHead(200, { "content-type": "application/json" });
       res.write('{"cand');
     };
@@ -163,19 +118,19 @@ describe.each(["gemini", "groq"] as const)("%s failures", (name) => {
   });
 
   test("an unreachable server is a failure", async () => {
-    respond = (res) => res.destroy();
+    models.respond = (res) => res.destroy();
     await expect(call(name)).rejects.toMatchObject({ kind: "failed" });
   });
 
   test("a reply without text is empty, so it counts as invalid", async () => {
-    respond = (res) =>
-      json(res, 200, name === "gemini" ? { candidates: [] } : { choices: [] });
+    models.respond = (res) =>
+      sendJson(res, 200, name === "gemini" ? { candidates: [] } : { choices: [] });
     expect(await call(name)).toBe("");
   });
 
   test("the error never repeats the pasted text", async () => {
-    respond = (res, request) =>
-      json(res, 400, { error: { message: `Bad input: ${request.body}` } });
+    models.respond = (res, request) =>
+      sendJson(res, 400, { error: { message: `Bad input: ${request.body}` } });
     const error = await call(name).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(ProviderError);
     expect(inspect(error, { depth: 10, showHidden: true })).not.toContain(

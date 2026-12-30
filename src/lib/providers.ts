@@ -2,6 +2,7 @@ import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import Groq from "groq-sdk";
 import { z } from "zod";
 import { ProviderError, type Provider } from "@/lib/ask-model";
+import { requireEnv } from "@/lib/env";
 import { modelOutputSchema } from "@/lib/schemas";
 
 const GEMINI_MODEL = "gemini-3.5-flash-lite";
@@ -95,10 +96,4 @@ async function hideDetails(
     const { status } = error as { status?: number };
     throw new ProviderError(status === 429 ? "rate_limited" : "failed");
   }
-}
-
-function requireEnv(name: string): string {
-  const value = process.env[name];
-  if (!value) throw new Error(`${name} is not set. See .env.example.`);
-  return value;
 }
