@@ -1,1 +1,31 @@
 @import "tailwindcss";
+
+/* Colors and type follow design-system/fitproof/MASTER.md. */
+@theme {
+  --font-sans: var(--font-roboto), system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), Georgia, serif;
+
+  --color-page: #f8fafc;
+  --color-surface: #ffffff;
+  --color-ink: #0f172a;
+  --color-ink-soft: #475569;
+  --color-line: #cbd5e1;
+  --color-field: #64748b;
+  --color-brand: #1e3a5f;
+  --color-brand-dark: #142942;
+  --color-tint: #e9eef5;
+  --color-covered: #166534;
+  --color-partial: #92400e;
+  --color-missing: #b91c1c;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}

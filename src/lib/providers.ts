@@ -11,12 +11,13 @@ const GROQ_MAX_OUTPUT_TOKENS = 4_096;
 
 // Groq's docs don't say which of these keywords strict mode accepts, so leave
 // them out. Zod still enforces them on the answer.
-const { $schema: _, ...outputJsonSchema } = z.toJSONSchema(modelOutputSchema, {
+const outputJsonSchema = z.toJSONSchema(modelOutputSchema, {
   override: ({ jsonSchema }) => {
     delete jsonSchema.minLength;
     delete jsonSchema.maxItems;
   },
 });
+delete outputJsonSchema.$schema;
 
 /** The order in which to try the models. Three calls at most. */
 export function modelChain(options: { geminiAllowed: boolean }): Provider[] {
