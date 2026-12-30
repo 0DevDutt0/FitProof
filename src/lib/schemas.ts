@@ -1,0 +1,58 @@
+import { z } from "zod";
+
+export const RESUME_MAX_CHARS = 12_000;
+export const JOB_POST_MAX_CHARS = 8_000;
+export const MAX_MUST_HAVES = 30;
+
+const nonBlank = z.string().trim().min(1);
+
+/** What the browser sends to the API. */
+export const checkRequestSchema = z.strictObject({
+  resume: nonBlank.max(RESUME_MAX_CHARS),
+  jobPost: nonBlank.max(JOB_POST_MAX_CHARS),
+  // The visitor ticked "I'm 18+ and removed private details".
+  confirmed: z.literal(true),
+});
+
+/**
+ * What the model must return. This only checks the shape: the quotes are
+ * claims that still have to be checked against the pasted text.
+ */
+export const modelOutputSchema = z.strictObject({
+  mustHaves: z
+    .array(
+      z.strictObject({
+        name: nonBlank,
+        jobQuote: nonBlank,
+        status: z.enum(["covered", "partial", "missing"]),
+        resumeQuote: z.string().nullable(),
+      }),
+    )
+    .max(MAX_MUST_HAVES),
+});
+
+/** A must-have after the quote check: covered and partial always have proof. */
+export const checkedMustHaveSchema = z.discriminatedUnion("status", [
+  z.strictObject({
+    name: nonBlank,
+    jobQuote: nonBlank,
+    status: z.enum(["covered", "partial"]),
+    resumeQuote: nonBlank,
+  }),
+  z.strictObject({
+    name: nonBlank,
+    jobQuote: nonBlank,
+    status: z.literal("missing"),
+    resumeQuote: z.null(),
+  }),
+]);
+
+/** What the visitor sees. */
+export const checkResultSchema = z.strictObject({
+  mustHaves: z.array(checkedMustHaveSchema),
+});
+
+export type CheckRequest = z.infer<typeof checkRequestSchema>;
+export type ModelOutput = z.infer<typeof modelOutputSchema>;
+export type CheckedMustHave = z.infer<typeof checkedMustHaveSchema>;
+export type CheckResult = z.infer<typeof checkResultSchema>;
