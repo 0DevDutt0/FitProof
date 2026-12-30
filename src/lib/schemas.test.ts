@@ -66,8 +66,7 @@ describe("checkRequestSchema", () => {
 
 describe("modelOutputSchema", () => {
   const item = {
-    name: "Go",
-    jobQuote: "Must know Go",
+    jobQuote: "Go",
     status: "covered",
     resumeQuote: "Built APIs in Go",
   };
@@ -96,19 +95,23 @@ describe("modelOutputSchema", () => {
     expect(accepts([{ ...item, status: "probably" }])).toBe(false);
   });
 
-  test.each(["name", "jobQuote", "status", "resumeQuote"])(
+  test.each(["jobQuote", "status", "resumeQuote"])(
     "rejects an item without %s",
     (field) => {
       expect(accepts([{ ...item, [field]: undefined }])).toBe(false);
     },
   );
 
+  test("rejects a skill name written by the model", () => {
+    expect(accepts([{ ...item, name: "Kubernetes" }])).toBe(false);
+  });
+
   test("rejects extra fields", () => {
     expect(accepts([{ ...item, note: "hired!" }])).toBe(false);
   });
 
-  test("rejects a blank name", () => {
-    expect(accepts([{ ...item, name: "  " }])).toBe(false);
+  test("rejects a blank job quote", () => {
+    expect(accepts([{ ...item, jobQuote: "  " }])).toBe(false);
   });
 
   test("rejects more must-haves than the limit", () => {
@@ -118,7 +121,7 @@ describe("modelOutputSchema", () => {
 });
 
 describe("checkResultSchema", () => {
-  const base = { name: "Go", jobQuote: "Must know Go" };
+  const base = { jobQuote: "Go" };
   const accepts = (item: unknown) =>
     checkResultSchema.safeParse({ mustHaves: [item] }).success;
 

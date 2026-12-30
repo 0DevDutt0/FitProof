@@ -22,7 +22,8 @@ export const modelOutputSchema = z.strictObject({
   mustHaves: z
     .array(
       z.strictObject({
-        name: nonBlank,
+        // The must-have in the job post's own words. There is no free-text name,
+        // because the model could invent a skill there.
         jobQuote: nonBlank,
         status: z.enum(["covered", "partial", "missing"]),
         resumeQuote: z.string().nullable(),
@@ -34,13 +35,11 @@ export const modelOutputSchema = z.strictObject({
 /** A must-have after the quote check: covered and partial always have proof. */
 export const checkedMustHaveSchema = z.discriminatedUnion("status", [
   z.strictObject({
-    name: nonBlank,
     jobQuote: nonBlank,
     status: z.enum(["covered", "partial"]),
     resumeQuote: nonBlank,
   }),
   z.strictObject({
-    name: nonBlank,
     jobQuote: nonBlank,
     status: z.literal("missing"),
     resumeQuote: z.null(),
