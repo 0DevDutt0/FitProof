@@ -124,8 +124,8 @@ describe("saveRun", () => {
       ],
       rejected: 0,
     },
-    provider: "gemini",
-    calls: [{ provider: "gemini", ms: 900, outcome: "ok" }],
+    provider: "groq",
+    calls: [{ provider: "groq", ms: 900, outcome: "ok" }],
   };
   const getRuns = async () => (await getDb()).collection("runs");
 
@@ -135,9 +135,9 @@ describe("saveRun", () => {
       {
         _id: expect.anything(),
         createdAt: now,
-        provider: "gemini",
+        provider: "groq",
         counts: { covered: 1, partial: 0, missing: 1 },
-        calls: [{ provider: "gemini", ms: 900, outcome: "ok" }],
+        calls: [{ provider: "groq", ms: 900, outcome: "ok" }],
         totalMs: 1_000,
       },
     ]);
@@ -148,9 +148,9 @@ describe("saveRun", () => {
     const runs = await getRuns();
     expectDisclosed(await runs.findOne({}, { projection: { _id: 0 } }), {
       createdAt: "The date and time",
-      provider: "which AI service answered",
+      provider: "which AI service answered (Groq)",
       counts: "how many must-haves were covered, partly covered or missing",
-      calls: "for each call to an AI service: which one, how long it took and whether it worked",
+      calls: "for each call to Groq, how long it took and whether it worked",
       totalMs: "how long the check took",
     });
     expect(pageSays).toContain(`deleted after about ${RUN_RETENTION_DAYS} days`);

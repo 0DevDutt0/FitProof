@@ -9,9 +9,12 @@ export function PrivacyNote() {
       </h2>
       <div className="mt-1 grid gap-x-8 gap-y-2 md:grid-cols-2">
         <p>
-          Your text is sent to Google or Groq, whose AI does the matching.{" "}
-          <strong className="font-medium">Google&apos;s staff may read it</strong>
-          , and Google may use it to improve its products.
+          Your text is sent to Groq, whose AI does the matching. Groq doesn&apos;t
+          train AI on it and normally doesn&apos;t keep it, but{" "}
+          <strong className="font-medium">
+            may store it in the US for up to 30 days
+          </strong>{" "}
+          to fix faults or look into misuse, or longer if the law requires it.
         </p>
         <p>
           Remove names, addresses and anything confidential first. FitProof takes

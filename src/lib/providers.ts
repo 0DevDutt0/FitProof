@@ -1,11 +1,9 @@
-import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 import Groq from "groq-sdk";
 import { z } from "zod";
 import { ProviderError, type Provider } from "@/lib/ask-model";
 import { requireEnv } from "@/lib/env";
 import { modelOutputSchema } from "@/lib/schemas";
 
-const GEMINI_MODEL = "gemini-3.5-flash-lite";
 const GROQ_MODEL = "openai/gpt-oss-120b";
 const GROQ_MAX_OUTPUT_TOKENS = 4_096;
 
@@ -19,38 +17,8 @@ const outputJsonSchema = z.toJSONSchema(modelOutputSchema, {
 });
 delete outputJsonSchema.$schema;
 
-/** The order in which to try the models. Three calls at most. */
-export function modelChain(options: { geminiAllowed: boolean }): Provider[] {
-  const groq = createGroq();
-  if (!options.geminiAllowed) return [groq, groq];
-  const gemini = createGemini();
-  return [gemini, gemini, groq];
-}
-
-function createGemini(): Provider {
-  // The SDK only retries when retryOptions is set, so it is left out.
-  const client = new GoogleGenAI({ apiKey: requireEnv("GEMINI_API_KEY") });
-  return {
-    name: "gemini",
-    generate: (prompt, signal) =>
-      hideDetails(signal, async () => {
-        const response = await client.models.generateContent({
-          model: GEMINI_MODEL,
-          contents: prompt.user,
-          config: {
-            systemInstruction: prompt.system,
-            responseMimeType: "application/json",
-            responseJsonSchema: outputJsonSchema,
-            thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
-            abortSignal: signal,
-          },
-        });
-        return response.text ?? "";
-      }),
-  };
-}
-
-function createGroq(): Provider {
+/** The only service that gets the pasted text. */
+export function createGroq(): Provider {
   const client = new Groq({
     apiKey: requireEnv("GROQ_API_KEY"),
     maxRetries: 0,

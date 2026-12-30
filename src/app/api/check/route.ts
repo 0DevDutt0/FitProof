@@ -1,4 +1,4 @@
-import { AllModelsFailedError } from "@/lib/ask-model";
+import { ModelFailedError } from "@/lib/ask-model";
 import { ConfigError } from "@/lib/env";
 import { isJson, isSameOrigin, readText } from "@/lib/request-guard";
 import { runCheck } from "@/lib/run-check";
@@ -9,7 +9,7 @@ import {
   type CheckRequest,
 } from "@/lib/schemas";
 import { CHECKS_PER_DAY, countVisit, saveRun } from "@/lib/store";
-import { readVisitor } from "@/lib/visitor";
+import { readVisitorIp } from "@/lib/visitor";
 
 export async function POST(request: Request): Promise<Response> {
   // First, so another website can't use up a visitor's checks or the AI quota.
@@ -25,7 +25,7 @@ export async function POST(request: Request): Promise<Response> {
 
   try {
     const startedAt = performance.now();
-    const { ip, geminiAllowed } = readVisitor(request.headers);
+    const ip = readVisitorIp(request.headers);
     if (!(await countVisit(ip, new Date()))) {
       return fail(
         429,
@@ -34,34 +34,50 @@ export async function POST(request: Request): Promise<Response> {
       );
     }
 
-    const check = await runCheck(input.data, { geminiAllowed });
+    const check = await runCheck(input.data);
     const totalMs = Math.round(performance.now() - startedAt);
     await saveRun(check, totalMs, new Date()).catch((error: unknown) =>
       logSafely("Could not save the run", error),
     );
     return Response.json(check.result);
   } catch (error) {
-    if (error instanceof AllModelsFailedError) {
-      return error.freeLimitReached
-        ? fail(
-            503,
-            "free_limit",
-            "The free AI limit has been reached for now. Please try again in a few minutes, or tomorrow.",
-          )
-        : fail(
-            502,
-            "model_failed",
-            error.quotesRejected
-              ? "The AI listed requirements that are not in your job post, so its answer was not used. Please try again."
-              : "The AI service did not give a usable answer. Please try again.",
-          );
-    }
+    if (error instanceof ModelFailedError) return explainNoAnswer(error.reason);
     logSafely("Check failed", error);
     return fail(
       503,
       "unavailable",
       "FitProof is not available right now. Please try again later.",
     );
+  }
+}
+
+function explainNoAnswer(reason: ModelFailedError["reason"]): Response {
+  switch (reason) {
+    case "rate_limited":
+      return fail(
+        503,
+        "free_limit",
+        "FitProof is temporarily unavailable, because the free AI limit has been reached. Please try again in a few minutes, or tomorrow.",
+      );
+    case "timeout":
+    case "failed":
+      return fail(
+        503,
+        "unavailable",
+        "FitProof is temporarily unavailable, because the AI service is not responding. Please try again in a few minutes.",
+      );
+    case "rejected":
+      return fail(
+        502,
+        "model_failed",
+        "The AI listed requirements that are not in your job post, so its answer was not used. Please try again.",
+      );
+    case "invalid":
+      return fail(
+        502,
+        "model_failed",
+        "The AI service did not give a usable answer. Please try again.",
+      );
   }
 }
 

@@ -1,16 +1,17 @@
 # Security and privacy
 
-How FitProof protects visitors and itself, what it stores, and what is still
-undecided. Sources were read on 2026-12-30. This is not legal advice.
+How FitProof protects visitors and itself, and what it stores. Sources were read on
+2026-12-30. This is not legal advice.
 
-Two decisions are waiting for the owner:
+Not finished yet:
 
-1. [Which AI services may see real resumes](#ai-services-decision-needed)
-2. [Whether Atlas may be opened to all addresses](#atlas-network-access-decision-needed)
-
-One part is not built yet: the [trusted proxy](#the-trusted-proxy-not-built-yet).
-**Until it exists and has been tested on the live site, FitProof cannot tell
-visitors apart in production.**
+- **The database user is an Atlas administrator.** Atlas must stay closed to unknown
+  addresses until that is fixed. See [Atlas network access](#atlas-network-access).
+- **Groq's Zero Data Retention has not been confirmed.** See
+  [AI service](#ai-service-only-groq).
+- **The [trusted proxy](#the-trusted-proxy-not-built-yet) does not exist.** Until it is
+  built and tested on the live site, FitProof cannot tell visitors apart in
+  production, and all of them share one limit of 10 checks a day.
 
 ## What is stored
 
@@ -97,25 +98,22 @@ text is only ever shown as text.
 
 ## The trusted proxy (not built yet)
 
-FitProof needs the visitor's address (daily limit) and country (Google's rules).
-Anyone can send headers that claim both, so the app believes `x-visitor-ip` and
-`x-visitor-country` only together with `x-proxy-secret`, which must equal
-`PROXY_SECRET`. Without it, everyone shares one limit of 10 checks a day and only
-Groq is used. That is safe, but the live site would hardly be usable.
+The daily limit needs the visitor's address. Anyone can send a header that claims one,
+so the app believes `x-visitor-ip` only together with `x-proxy-secret`, which must
+equal `PROXY_SECRET`. Without it, everyone shares one limit of 10 checks a day. That
+is safe, but the live site would hardly be usable.
 
 A Netlify edge function in front of `/api/check` must, for every request:
 
-1. Remove `x-visitor-ip`, `x-visitor-country` and `x-proxy-secret`, whatever they
-   contain.
-2. Set `x-visitor-ip` from `context.ip` and `x-visitor-country` from
-   `context.geo.country.code`. If a value is missing, leave its header out.
+1. Remove `x-visitor-ip` and `x-proxy-secret`, whatever they contain.
+2. Set `x-visitor-ip` from `context.ip`. If it is missing, leave the header out.
 3. Set `x-proxy-secret` from the `PROXY_SECRET` setting.
 4. Pass the request on without changing its body.
 5. Never log these values or send the secret to the browser.
 
 What Netlify documents:
 
-- `context.ip` and `context.geo` hold the visitor's address and country
+- `context.ip` holds the visitor's address
   ([edge functions](https://docs.netlify.com/build/edge-functions/api/)).
 - Every function also has a default address, `/.netlify/functions/<name>`
   ([functions](https://docs.netlify.com/build/functions/configuration/)). A visitor
@@ -125,119 +123,126 @@ What Netlify documents:
 What it does not document, so it must be tested on the live site:
 
 - that changed request headers reach a Next.js route
-- that `context.ip` and `context.geo` ignore headers a visitor sends
+- that `context.ip` ignores headers a visitor sends
 
 Tests before trusting it: send fake headers and confirm they change nothing, call
 the default function address and confirm the same, and confirm that two networks get
 separate limits.
 
-## AI services: decision needed
+## AI service: only Groq
 
-**Problem:** FitProof uses Gemini with a free key. Google's terms for unpaid use say:
-"Do not submit sensitive, confidential, or personal information to the Unpaid
-Services." A resume is personal information, even without a name or an email
-address. Telling visitors that Google's staff may read it does not change what
-Google allows.
+**Decided by the owner on 2026-12-30: only Groq gets resumes and job posts.** There is
+no second service and no fallback. Gemini was removed, because Google's terms for free
+keys say: "Do not submit sensitive, confidential, or personal information to the Unpaid
+Services" ([source](https://ai.google.dev/gemini-api/terms)). A resume is personal
+information, even without a name.
 
-No provider code has been changed. The table shows what applies to our use.
+A test checks that pasted text goes to `api.groq.com` and nowhere else.
 
-| | Gemini, free key | Groq, free plan |
-|---|---|---|
-| Personal information | Not allowed | No general ban. We must have told visitors and have their consent |
-| Used to improve products or models | Yes | No, unless we allow it |
-| Who looks at it | "human reviewers may read, annotate, and process your API input and output" | Groq, only as needed to run the service, fix faults, check for abuse or obey the law |
-| Kept | 55 days for abuse checks | Not by default. Up to 30 days for faults or suspected abuse, in the US |
-| Can storage be switched off | Not documented for free keys | Yes, "Zero Data Retention". The data page says all customers, the agreement says "eligible" ones. Check in the console |
-| EEA, UK, Switzerland | Only the paid service | No restriction found |
-| Hiring | No automated decisions that harm people in employment without human supervision | The same rule |
-| Age | Not for sites that under-18s are likely to use | Customers must be 18 |
+**What Groq says about our use**
 
-Both also say "not for consumer use", which seems to describe the developer, not
-the visitor. The wording is open to interpretation.
+| | |
+|---|---|
+| Kept | "By default, Groq does not retain customer data for inference requests." It may log inputs and outputs to fix faults or look into suspected abuse, "for up to 30 days, unless legally required to retain longer" |
+| Where | In the United States |
+| Training | Not allowed "unless explicitly granted permission or instructed by Customer" |
+| Personal information | No general ban, but we must have told visitors and have their consent |
+| Hiring | No automated decisions that harm people in employment without human supervision. FitProof is for people checking their own resume, and should not be offered to employers for screening |
 
-Google's API terms also require a privacy policy that says what is collected and
-shared. FitProof has notes on the page but no separate policy yet.
+Sources: [your data](https://console.groq.com/docs/your-data),
+[services agreement](https://console.groq.com/docs/legal/services-agreement)
+(2026-06-22), [acceptable use](https://console.groq.com/docs/legal/ai-policy).
 
-**Options**
+**Zero Data Retention: not confirmed**
 
-| | What changes | Cost |
-|---|---|---|
-| **A. Groq only** (recommended) | Remove Gemini, turn on Zero Data Retention, update the page | One provider. Groq's free limits then apply to the whole site: 100 requests and, on its public page, 200,000 tokens a day. That is about 37 full-length checks a day, one a minute |
-| B. Gemini for the built-in sample only | As A, but the made-up sample still goes to Gemini | A little more code. The sample no longer uses Groq's limit |
-| C. No change | Nothing | Goes against Google's terms for every real resume. Not recommended |
-| D. Paid Gemini | Google may then process personal data and doesn't use it to improve products | Needs a billing account, which the project rules out |
+With this setting Groq keeps nothing, not even for faults or abuse. Its data page says
+all customers may switch it on, while its agreement says "eligible" ones. Groq offers no
+way to read the setting without logging in, so nobody has confirmed it for this account.
+The page therefore tells visitors what Groq may do without it.
 
-With A the country is no longer needed, so the proxy only has to pass on the
-address. B still needs it, because Google's rule for the EEA, the UK and Switzerland
-also covers the sample. Until the proxy exists, a live site would use only Groq
-anyway.
+To switch it on, an organization admin opens
+[Settings > Data Controls](https://console.groq.com/settings/data-controls) and enables
+Zero Data Retention. Until someone has seen it on, do not say that it is.
 
-Whatever is chosen: FitProof is for people checking their own resume. It should not
-be offered to employers for screening, because of the hiring rule above.
+**When Groq cannot answer**
 
-Sources: [Gemini API terms](https://ai.google.dev/gemini-api/terms) (effective
-2026-03-23), [usage policies](https://ai.google.dev/gemini-api/docs/usage-policies),
-[prohibited uses](https://policies.google.com/terms/generative-ai/use-policy),
-[Google APIs terms](https://developers.google.com/terms),
-[Groq: your data](https://console.groq.com/docs/your-data),
-[Groq services agreement](https://console.groq.com/docs/legal/services-agreement)
-(2026-06-22), [Groq acceptable use](https://console.groq.com/docs/legal/ai-policy),
-[Groq limits](https://console.groq.com/docs/rate-limits).
+| Groq | What the visitor sees |
+|---|---|
+| Free limit used up (429) | "FitProof is temporarily unavailable, because the free AI limit has been reached." |
+| Down, too slow or unreachable | "FitProof is temporarily unavailable, because the AI service is not responding." |
+| Answers, but unusable twice in a row | "The AI service did not give a usable answer.", or that it listed requirements that are not in the job post |
 
-## Atlas network access: decision needed
+After a failure, Groq is not asked again for that check.
 
-**Problem:** Atlas only accepts connections from listed addresses. On the free plans
-there is no address to list:
+**Capacity.** Measured with the real service on 2026-12-30, with made-up text: a request
+of the longest length is accepted and uses about 6,500 tokens, the built-in sample about
+1,700. The account may use 8,000 tokens a minute and 100 requests a day. Groq's
+[limits page](https://console.groq.com/docs/rate-limits) also lists 200,000 tokens a
+day. For the whole site, that is one full-length check a minute and about 30 a day.
 
-- Netlify functions connect from addresses that "will fluctuate". Fixed ones are an
-  add-on to Enterprise plans
-  ([source](https://docs.netlify.com/manage/security/private-connectivity/)).
-- Free Atlas clusters support neither private endpoints (M10 and up) nor VPC peering
-  ([endpoints](https://www.mongodb.com/docs/atlas/security-private-endpoint/),
-  [peering](https://www.mongodb.com/docs/atlas/security-vpc-peering/)).
+FitProof has notes about this on the page, but no separate privacy policy yet.
 
-So with Netlify Free and Atlas M0, the only documented way to connect is to allow
-every address (`0.0.0.0/0`). This has **not** been switched on and needs the owner's
-approval first.
+## Atlas network access
 
-**What it would mean**
+Atlas only accepts connections from listed addresses. Netlify's addresses "will
+fluctuate", and fixed ones are an add-on to Enterprise plans
+([source](https://docs.netlify.com/manage/security/private-connectivity/)). Free
+clusters support neither private endpoints nor peering
+([endpoints](https://www.mongodb.com/docs/atlas/security-private-endpoint/),
+[peering](https://www.mongodb.com/docs/atlas/security-vpc-peering/)). So the free plans
+only work together if every address (`0.0.0.0/0`) is allowed.
 
-- Anyone could try to log in. MongoDB warns that it "can expose your deployment to
-  unauthorized access, data exfiltration, and other malicious activity".
-- The database password would be the only barrier. TLS is always on.
-- Misuse would be hard to notice. Free clusters have no login history and no log
-  downloads.
-- Someone who got in would find today's visitor codes and check counts, but no
-  resumes, job posts or addresses.
+**Decided by the owner on 2026-12-30: allowed, but only after all of these are true.**
+Checked against the real cluster that day:
 
-**What would limit the damage, for free**
+| Needed first | Result |
+|---|---|
+| A database user only for FitProof | **No.** The app logs in as an `atlasAdmin` |
+| The role with six rights | **No.** It does not exist on the cluster |
+| No administrator rights | **No** |
+| A strong password | At least 16 characters of three or more kinds. Whether it is used elsewhere is unknown |
+| TLS | Yes. TLS 1.3 with a valid certificate. Connections without TLS are refused |
+| No credentials in the browser code | Yes. The built files were searched for the real values |
+| Activity monitoring | Not checked. It needs the Atlas website |
 
-- A separate database user for the app with a long random password, used nowhere
-  else, and nothing else in the cluster.
-- A custom role instead of `readWrite`. The app needs only these rights, and each of
-  them. Tested with a local MongoDB 8.3.16, not on Atlas:
+**So `0.0.0.0/0` was not added.** An open network with an administrator password would
+let anyone who gets that password read, change or delete everything. Whether the list
+already contains `0.0.0.0/0` can only be seen on the Atlas website (Database & Network
+Access > IP Access List). If it is there, remove it until the steps below are done.
 
-  | Collection | Rights |
-  |---|---|
-  | `fitproof.visits` | find, insert, update, createIndex |
-  | `fitproof.runs` | insert, createIndex |
+**What the owner has to do** (these steps need the Atlas website)
 
-  With this role, a stolen password cannot read saved runs, delete anything or reach
-  another database. It could still change today's counters and add records.
+1. Database & Network Access > Custom Roles > Add New Custom Role. Name it
+   `fitproofApp` and give it exactly:
 
-**Alternatives**
+   | Database and collection | Actions |
+   |---|---|
+   | `fitproof`, `visits` | FIND, INSERT, UPDATE, CREATE_INDEX |
+   | `fitproof`, `runs` | INSERT, CREATE_INDEX |
 
-- Keep the counters somewhere other than Atlas, such as storage that Netlify itself
-  provides. This changes the architecture and has not been looked into.
-- X.509 certificates instead of a password. Free clusters support them, but the
-  network stays just as open.
-- Fixed addresses from Netlify or a paid Atlas cluster. Both cost money.
+2. Database Users > Add New Database User > Password > Autogenerate Secure Password.
+   Choose only `fitproofApp` under Custom Roles, and restrict the user to this cluster.
+3. Put the new user and password into `MONGODB_URI` in `.env.local`.
+4. Run `node --env-file=.env.local scripts/check-database-user.mjs`. It must end with
+   "OK: exactly the six rights FitProof needs."
+5. Run one check with `npm run dev`, to see that the app works with this user.
+6. Turn on alerts for connections and storage size, and look at the project's Activity
+   Feed now and then. Free clusters have no login history and no log downloads, so this
+   is all there is.
+7. Only then add `0.0.0.0/0`, and only when the site goes live.
+
+With this role, a stolen password could still change today's counters and add records. It
+could not read saved runs, delete anything or reach another database. The app and the
+script were tested with the role on a local MongoDB 8.3.16, not on Atlas, which runs
+8.0.
 
 ## Known gaps
 
 - Visitors with IPv6 usually control many addresses and could get a new limit with
   each one. The proxy or the app should group them, for example by their first 64
   bits.
+- With one AI service, FitProof stops when Groq does. That was accepted with the
+  decision above.
 - There is no limit for the whole site, so a few busy visitors can use up the free
   AI quota for everyone.
 - Contact removal misses names, street addresses, short local phone numbers and

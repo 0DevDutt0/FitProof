@@ -10,8 +10,8 @@ export type FakeRequest = {
 type Responder = (res: ServerResponse, request: FakeRequest) => void;
 
 /**
- * A stand-in for Gemini and Groq on this machine. The real SDKs talk to it,
- * so tests never reach the internet or use up free quota.
+ * A stand-in for Groq on this machine. The real SDK talks to it, so tests never
+ * reach the internet or use up free quota.
  */
 export async function startFakeModels() {
   const requests: FakeRequest[] = [];
@@ -28,9 +28,7 @@ export async function startFakeModels() {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  vi.stubEnv("GOOGLE_GEMINI_BASE_URL", url);
   vi.stubEnv("GROQ_BASE_URL", url);
-  vi.stubEnv("GEMINI_API_KEY", "test-gemini-key");
   vi.stubEnv("GROQ_API_KEY", "test-groq-key");
 
   async function stop() {
@@ -46,22 +44,8 @@ export function sendJson(res: ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body));
 }
 
-export const isGemini = (request: FakeRequest) =>
-  request.url.includes("generateContent");
-
-/** Replies with `text` in the shape of whichever service was called. */
-export function sendAnswer(
-  res: ServerResponse,
-  request: FakeRequest,
-  text: string,
-) {
+/** Replies with `text` the way Groq does. */
+export function sendAnswer(res: ServerResponse, text: string) {
   const message = { role: "assistant", content: text };
-  const content = { role: "model", parts: [{ text }] };
-  sendJson(
-    res,
-    200,
-    isGemini(request)
-      ? { candidates: [{ content, finishReason: "STOP" }] }
-      : { choices: [{ index: 0, message, finish_reason: "stop" }] },
-  );
+  sendJson(res, 200, { choices: [{ index: 0, message, finish_reason: "stop" }] });
 }

@@ -5,7 +5,7 @@ import {
   type CheckResult,
 } from "@/lib/schemas";
 
-// Longer than the server needs in its worst case (about 46 seconds).
+// Longer than the server needs in its worst case (about 34 seconds).
 const TIMEOUT_MS = 60_000;
 
 /** Calls the API from the browser. A problem is a message for the visitor. */

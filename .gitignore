@@ -20,6 +20,9 @@
 # production
 /build
 
+# ZIP files for the owner's reviews
+/review-packages/
+
 # misc
 .DS_Store
 *.pem

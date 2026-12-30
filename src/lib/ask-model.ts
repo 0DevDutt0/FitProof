@@ -1,10 +1,11 @@
 import type { Prompt } from "@/lib/prompt";
 import { modelOutputSchema, type ModelOutput } from "@/lib/schemas";
 
-// Three calls at most, so 36 seconds in the worst case. Netlify allows 60.
+// 24 seconds in the worst case. Netlify allows 60.
+const MAX_CALLS = 2;
 export const CALL_TIMEOUT_MS = 12_000;
 
-export type ProviderName = "gemini" | "groq";
+export type ProviderName = "groq";
 type FailureKind = "rate_limited" | "timeout" | "failed";
 
 export type ModelCall = {
@@ -31,34 +32,31 @@ export class ProviderError extends Error {
   }
 }
 
-export class AllModelsFailedError extends Error {
-  readonly freeLimitReached: boolean;
-  readonly quotesRejected: boolean;
-
-  constructor(readonly calls: ModelCall[]) {
-    super("Every model call failed");
-    this.name = "AllModelsFailedError";
-    this.freeLimitReached = calls.some((c) => c.outcome === "rate_limited");
-    this.quotesRejected = calls.some((c) => c.outcome === "rejected");
+/** There is no result. `reason` is what went wrong with the last call. */
+export class ModelFailedError extends Error {
+  constructor(
+    readonly reason: Exclude<ModelCall["outcome"], "ok">,
+    readonly calls: ModelCall[],
+  ) {
+    super(`No usable answer: ${reason}`);
+    this.name = "ModelFailedError";
   }
 }
 
 /**
- * Tries each provider in `chain` until one gives a usable answer. `check` turns
- * a well-formed answer into the result, or null if nothing in it holds up. List
- * a provider twice to retry it after an unusable answer. If a provider fails
- * outright, its remaining turns are skipped.
+ * Asks the provider, and once more if the answer is unusable. `check` turns a
+ * well-formed answer into the result, or null if nothing in it holds up. If the
+ * provider fails outright, this stops: there is no other one to try.
  */
 export async function askModel<Result>(
   prompt: Prompt,
-  chain: Provider[],
+  provider: Provider,
   check: (output: ModelOutput) => Result | null,
 ): Promise<{ result: Result; provider: ProviderName; calls: ModelCall[] }> {
   const calls: ModelCall[] = [];
-  const down = new Set<Provider>();
+  let reason: ModelFailedError["reason"] = "invalid";
 
-  for (const provider of chain) {
-    if (down.has(provider)) continue;
+  while (calls.length < MAX_CALLS) {
     const startedAt = performance.now();
     const record = (outcome: ModelCall["outcome"]) =>
       calls.push({
@@ -70,20 +68,20 @@ export async function askModel<Result>(
     try {
       const signal = AbortSignal.timeout(CALL_TIMEOUT_MS);
       const output = parseOutput(await provider.generate(prompt, signal));
-      if (output === null) {
-        record("invalid");
-        continue;
+      const result = output && check(output);
+      if (result !== null) {
+        record("ok");
+        return { result, provider: provider.name, calls };
       }
-      const result = check(output);
-      record(result === null ? "rejected" : "ok");
-      if (result !== null) return { result, provider: provider.name, calls };
+      reason = output ? "rejected" : "invalid";
+      record(reason);
     } catch (error) {
       if (!(error instanceof ProviderError)) throw error;
       record(error.kind);
-      down.add(provider);
+      throw new ModelFailedError(error.kind, calls);
     }
   }
-  throw new AllModelsFailedError(calls);
+  throw new ModelFailedError(reason, calls);
 }
 
 function parseOutput(text: string): ModelOutput | null {

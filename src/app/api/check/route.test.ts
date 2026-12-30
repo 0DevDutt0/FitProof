@@ -1,10 +1,11 @@
+import type { ServerResponse } from "node:http";
 import { inspect } from "node:util";
 import { MongoMemoryServer } from "mongodb-memory-server";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { POST } from "@/app/api/check/route";
 import { REQUEST_MAX_BYTES, apiErrorSchema, checkResultSchema } from "@/lib/schemas";
 import { CHECKS_PER_DAY, closeDb, getDb } from "@/lib/store";
-import { isGemini, sendAnswer, sendJson, startFakeModels } from "@/test/fake-models";
+import { sendAnswer, sendJson, startFakeModels } from "@/test/fake-models";
 
 const PROXY_SECRET = "test-proxy-secret-of-at-least-32-chars";
 
@@ -21,7 +22,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   models = await startFakeModels();
-  models.respond = (res, request) => sendAnswer(res, request, answer);
+  models.respond = (res) => sendAnswer(res, answer);
   vi.stubEnv("MONGODB_URI", mongo.getUri());
   vi.stubEnv("IP_HASH_SECRET", "test-secret-that-is-at-least-32-chars");
   vi.stubEnv("PROXY_SECRET", PROXY_SECRET);
@@ -56,7 +57,6 @@ const PAGE_HEADERS = {
   origin: "http://localhost",
   "x-proxy-secret": PROXY_SECRET,
   "x-visitor-ip": "203.0.113.7",
-  "x-visitor-country": "IN",
 };
 
 /** Sends a check. A header set to undefined is left out. */
@@ -210,31 +210,26 @@ describe("limits", () => {
     expect((await post(undefined, { "x-visitor-ip": "203.0.113.8" })).status).toBe(200);
   });
 
-  test("says so when both free limits are reached", async () => {
+  test("says that FitProof is unavailable for now when Groq's free limit is reached", async () => {
     models.respond = (res) => sendJson(res, 429, { error: { message: "quota" } });
-    expect(await expectError(post(), 503, "free_limit")).toMatch(/free/i);
+    expect(await expectError(post(), 503, "free_limit")).toBe(
+      "FitProof is temporarily unavailable, because the free AI limit has been reached. Please try again in a few minutes, or tomorrow.",
+    );
+    expect(models.requests).toHaveLength(1);
   });
 });
 
-describe("visitor headers", () => {
-  test("uses only Groq for a visitor in Germany", async () => {
-    expect((await post(undefined, { "x-visitor-country": "DE" })).status).toBe(200);
-    expect(models.requests.some(isGemini)).toBe(false);
-  });
-
-  test("without our proxy's secret they buy no extra checks and no Gemini", async () => {
-    const fake = (n: number, secret?: string) =>
-      post(undefined, { "x-proxy-secret": secret, "x-visitor-ip": `203.0.113.${n}` });
-    for (let i = 0; i < CHECKS_PER_DAY; i++) expect((await fake(i)).status).toBe(200);
-    await expectError(fake(100), 429, "visitor_limit");
-    await expectError(fake(101, "a-wrong-secret-of-at-least-32-chars"), 429, "visitor_limit");
-    expect(models.requests.some(isGemini)).toBe(false);
-  });
+test("a made-up visitor address buys no extra checks", async () => {
+  const fake = (n: number, secret?: string) =>
+    post(undefined, { "x-proxy-secret": secret, "x-visitor-ip": `203.0.113.${n}` });
+  for (let i = 0; i < CHECKS_PER_DAY; i++) expect((await fake(i)).status).toBe(200);
+  await expectError(fake(100), 429, "visitor_limit");
+  await expectError(fake(101, "a-wrong-secret-of-at-least-32-chars"), 429, "visitor_limit");
 });
 
 describe("an answer without must-haves", () => {
   const reply = (text: string) => {
-    models.respond = (res, request) => sendAnswer(res, request, text);
+    models.respond = (res) => sendAnswer(res, text);
   };
 
   test("is a result when the AI found none", async () => {
@@ -260,9 +255,17 @@ describe("an answer without must-haves", () => {
 });
 
 describe("failures", () => {
-  test("both models broken", async () => {
-    models.respond = (res) => sendJson(res, 500, { error: { message: "no" } });
-    await expectError(post(), 502, "model_failed");
+  test.each([
+    ["answers 500", (res: ServerResponse) => sendJson(res, 500, { error: { message: "no" } })],
+    ["answers 503", (res: ServerResponse) => sendJson(res, 503, { error: { message: "no" } })],
+    ["cannot be reached", (res: ServerResponse) => res.destroy()],
+  ])("when Groq %s, FitProof is unavailable for now", async (_, respond) => {
+    models.respond = respond;
+    expect(await expectError(post(), 503, "unavailable")).toBe(
+      "FitProof is temporarily unavailable, because the AI service is not responding. Please try again in a few minutes.",
+    );
+    expect(models.requests).toHaveLength(1);
+    expect(await (await getDb()).collection("runs").countDocuments()).toBe(0);
   });
 
   test.each(["GROQ_API_KEY", "IP_HASH_SECRET"])(
@@ -299,8 +302,7 @@ describe("pasted text is never saved or logged", () => {
       });
     }],
     ["answer that is not JSON", undefined, () => {
-      models.respond = (res, request) =>
-        sendAnswer(res, request, "RESUME-MARKER JOB-MARKER");
+      models.respond = (res) => sendAnswer(res, "RESUME-MARKER JOB-MARKER");
     }],
   ])("%s", async (_, body, arrange) => {
     arrange();

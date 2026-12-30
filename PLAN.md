@@ -10,16 +10,16 @@ need an exact quote from the resume. No quote means missing.
 |---|---|---|
 | 1 | Project setup, types, Zod schemas | Merged |
 | 2 | Matching logic and quote check | Merged |
-| 3 | Gemini and Groq calls, retry, fallback | Merged |
+| 3 | AI calls and retry. Gemini was removed in step 5 | Merged |
 | 4 | API route, limits, MongoDB | Merged |
-| 5 | The page and the sample button | Built, reviewed and fixed on `step-5-page`. Not merged. See `HANDOFF.md` |
+| 5 | The page, the review fixes, Groq as the only AI service | Merged |
 | 6 | Playwright end-to-end test, GitHub Actions | Not started |
 | 7 | Evaluation script | Not started |
 | 8 | README | Not started |
 | 9 | Deployment to Netlify Free | Only when the owner says the project is finished |
 
 Work stops after each step for review. What is stored, how the API is protected and
-the two open decisions are in `docs/security-and-privacy.md`.
+what is not finished are in `docs/security-and-privacy.md`.
 
 ## How it works
 
@@ -27,9 +27,9 @@ the two open decisions are in `docs/security-and-privacy.md`.
 2. Requests from other websites and requests that are too big or invalid are
    refused. Then the visitor's daily check is counted.
 3. Email addresses, links and most phone numbers are removed.
-4. Gemini (`gemini-3.5-flash-lite`) lists the must-haves with quotes. An invalid
-   answer gets one retry, then Groq (`openai/gpt-oss-120b`). A rate limit,
-   timeout or outage goes straight to Groq.
+4. Groq (`openai/gpt-oss-120b`) lists the must-haves with quotes. An invalid answer
+   gets one more try. If Groq is down or its free limit is used up, the page says that
+   FitProof is temporarily unavailable.
 5. Code checks every quote. A must-have that is not in the job post is left out, and
    the page says how many were. If all of them are, the answer counts as invalid.
    One without a real resume quote is marked missing.
@@ -42,22 +42,19 @@ the two open decisions are in `docs/security-and-privacy.md`.
 
 - **Must-haves use the job post's own words.** The model may not write its own
   skill names, because code could not check them.
-- **Gemini's free tier is not used for visitors in the EEA, the UK or
-  Switzerland,** or when the country is unknown. Google's terms don't allow it.
-  Those visitors get Groq only.
-- **The page tells visitors** that the text goes to Google or Groq and that
-  Google's staff may read it. They confirm they are 18 or older and have removed
-  private details.
+- **Only Groq gets resumes and job posts.** There is no second AI service and no
+  fallback. Google's terms for free Gemini keys don't allow personal information.
+- **The page tells visitors** that the text goes to Groq and how long Groq may keep it.
+  They confirm they are 18 or older and have removed private details.
 - **One exception to "only results and timings":** the daily limit needs a counter
   and a code made from the IP address and the date. The code is pseudonymous, not
   anonymous. Both expire at midnight UTC.
 - **Run records are deleted after 30 days** by MongoDB, in the background.
-- **Visitor headers count only with a secret** that our own proxy adds. Anyone can
-  send headers, so without it nobody is told apart and only Groq is used.
-- **Open: may real resumes go to Gemini's free tier?** Google's terms say no personal
-  information. Groq only is recommended. Waiting for the owner.
-- **Open: may Atlas accept every address?** On the free plans there is no other
-  documented way to connect. Waiting for the owner.
+- **The visitor's address counts only with a secret** that our own proxy adds. Anyone
+  can send headers, so without it nobody is told apart.
+- **Atlas may accept every address (`0.0.0.0/0`), but only once the app has its own
+  database user with the small role.** On 2026-12-30 it did not: the app logs in as an
+  Atlas administrator. The network must stay closed until that is fixed.
 - **If the database is down, checks stop,** because the limit can't be counted.
 
 ## Limits
@@ -69,36 +66,34 @@ the two open decisions are in `docs/security-and-privacy.md`.
 | Request | 121,000 bytes |
 | Checks per visitor | 10 a day |
 | Run records | 30 days |
-| Model calls per check | 3 at most, 12 seconds each |
+| Model calls per check | 2 at most, 12 seconds each |
 | Netlify function | 60 seconds |
-| Groq free plan (seen on 2026-12-30) | 8,000 tokens a minute, 100 requests a day |
+| Groq free plan (seen on 2026-12-30) | 8,000 tokens a minute, 100 requests a day, and 200,000 tokens a day on its public page |
 
-A full-length check uses about 5,300 Groq tokens, so Groq can take about one a
-minute.
+A full-length check uses about 6,500 Groq tokens (measured), so the whole site can do
+about one a minute and 30 a day.
 
 ## Deployment checklist
 
 Not to be started until the owner says the project is finished.
 
-- [ ] **Decide which AI services may see real resumes,** and make the change.
-- [ ] **Decide on Atlas network access.** Do not add `0.0.0.0/0` without the owner's
-      approval. If it is approved, first create a database user for the app only,
-      with the small custom role in `docs/security-and-privacy.md` and a long random
-      password.
+- [ ] **Give the app its own database user** with the six-right role. The steps are in
+      `docs/security-and-privacy.md`. `scripts/check-database-user.mjs` must print OK.
+- [ ] Only after that: add `0.0.0.0/0` in Atlas, and turn on the alerts for connections
+      and storage size.
 - [ ] **Add the trusted proxy,** a Netlify edge function in front of `/api/check`.
       `docs/security-and-privacy.md` lists what it must do. Without it, all visitors
       share one daily limit and only Groq is used.
-- [ ] Set `GEMINI_API_KEY` (unless Gemini is dropped), `GROQ_API_KEY`,
-      `MONGODB_URI`, `IP_HASH_SECRET` and `PROXY_SECRET` on Netlify. Use new secrets,
-      not the ones from the laptop. `DEV_COUNTRY` is ignored there.
+- [ ] Set `GROQ_API_KEY`, `MONGODB_URI`, `IP_HASH_SECRET` and `PROXY_SECRET` on Netlify.
+      Use new secrets, not the ones from the laptop.
 - [ ] Turn on Zero Data Retention in the Groq console, and confirm that the free
-      plan offers it.
-- [ ] Add a privacy policy. Google's API terms ask for one.
+      plan offers it. Change the text on the page only after seeing it on.
+- [ ] Add a privacy policy.
 - [ ] **On the live site, confirm** what Netlify does not document:
   - a normal check works. If it fails with `wrong_origin`, the address in
     `x-forwarded-host` is not the public one
-  - fake `x-visitor-ip`, `x-visitor-country` and `x-proxy-secret` headers change
-    nothing, also when calling `/.netlify/functions/...` directly
+  - fake `x-visitor-ip` and `x-proxy-secret` headers change nothing, also when calling
+    `/.netlify/functions/...` directly
   - two networks get separate daily limits
   - the security headers arrive on the page and on `/api/check`
 - [ ] Check that no paid plan or card is needed at any point.
@@ -116,3 +111,4 @@ Netlify pauses the site if its monthly free credits run out.
 - Contact removal misses names, street addresses, short local phone numbers and
   personal sites written without `http` or `www`.
 - Visitors with IPv6 can get a new daily limit by changing their address.
+- When Groq is down, so is FitProof.

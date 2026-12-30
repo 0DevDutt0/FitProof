@@ -12,9 +12,9 @@ export function StorageNote() {
           Never saved. That goes for the resume, the job post and the quotes.
         </Item>
         <Item term="Each finished check">
-          The date and time, which AI service answered, how many must-haves were
-          covered, partly covered or missing, how long the check took, and for
-          each call to an AI service: which one, how long it took and whether it
+          The date and time, which AI service answered (Groq), how many
+          must-haves were covered, partly covered or missing, how long the check
+          took, and for each call to Groq, how long it took and whether it
           worked. This record has no IP address or visitor code in it, and is
           deleted after about 30 days.
         </Item>
