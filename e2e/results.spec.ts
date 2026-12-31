@@ -91,18 +91,18 @@ for (const [box, locate] of [["resume", resumeBox], ["job post", jobPostBox]] as
 // answer still cannot appear beside text it did not come from.
 test.describe("late answers", () => {
   test("an answer to text that has since changed is not shown", async ({ page, groqCase }) => {
-    const answered = await groqCase(GO_ANSWER);
+    const check = await groqCase(GO_ANSWER);
     const held = await holdChecks(page);
     await openPage(page);
-    await fillForm(page, answered);
+    await fillForm(page, check);
     await submitButton(page).click();
     await expect.poll(() => held.length).toBe(1);
 
-    await forceEdit(page, `${answered.resume} Also Rust.`);
+    await forceEdit(page, `${check.resume} Also Rust.`);
     await expect(outdatedNotice(page)).toBeVisible();
     await release(page, held[0]!);
 
-    expect(await answered.requests()).toHaveLength(1);
+    expect(await check.requests()).toHaveLength(1);
     await expect(outdatedNotice(page)).toBeVisible();
     await expect(results(page)).toBeHidden();
   });
