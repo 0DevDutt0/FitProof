@@ -53,6 +53,21 @@ describe("requestCheck", () => {
     });
   });
 
+  // Safari's engine throws its own kind of error, which is not a SyntaxError object.
+  test("explains an HTML error page the same way in Safari's engine", async () => {
+    serverReplies(() => {
+      const response = new Response("<h1>504</h1>", { status: 504 });
+      response.json = () =>
+        Promise.reject(
+          new DOMException("The string did not match the expected pattern.", "SyntaxError"),
+        );
+      return response;
+    });
+    expect(await requestCheck(input)).toEqual({
+      problem: "Something went wrong. Please try again.",
+    });
+  });
+
   test("explains a lost connection", async () => {
     serverReplies(() => {
       throw new TypeError("Failed to fetch");

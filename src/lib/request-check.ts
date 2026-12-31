@@ -21,7 +21,8 @@ export async function requestCheck(
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
     body = await response.json().catch((error: unknown) => {
-      if (error instanceof SyntaxError) return null; // Not JSON
+      // Not JSON. By name, because Safari's engine throws a DOMException here.
+      if ((error as Error).name === "SyntaxError") return null;
       throw error;
     });
   } catch (error) {
