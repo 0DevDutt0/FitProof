@@ -19,7 +19,8 @@ Atlas) and `design-system/fitproof/MASTER.md` (look of the page).
 | `2dc26f7` | Playwright tests, and the Safari error message fix |
 | `57bffdc` | The GitHub Actions workflow |
 | `522d662` | A clearer message when a test port cannot be used |
-| the newest | These documents |
+| `ed9e073`, and the newest | These documents |
+| `0939778` | A test case renamed for clarity |
 
 ## Next action (needs the owner)
 
@@ -76,9 +77,9 @@ On Windows 11 with Node 24.24.0:
 - The tests were checked against deliberate breakage: 15 protections and behaviours were
   broken on purpose, and tests failed for each
 
-On Ubuntu 24.04 (WSL), in a clean clone without `.env.local`, at commit `57bffdc`:
-`npm ci` (0 known vulnerabilities), type check, lint, 282 of 282 tests, build, and 141 of
-141 browser tests. The browsers' system libraries were unpacked into a temporary folder,
+On Ubuntu 24.04 (WSL), in a clean clone without `.env.local`: `npm ci` (0 known
+vulnerabilities), type check, lint, 282 of 282 tests and build at `0939778`, and 141 of
+141 browser tests at `57bffdc` (only a test message and a test name changed since). The browsers' system libraries were unpacked into a temporary folder,
 because `sudo` was not available, instead of `playwright install --with-deps`.
 `actionlint` 1.7.12 found no problems in the workflow.
 
