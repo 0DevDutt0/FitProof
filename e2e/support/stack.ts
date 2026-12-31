@@ -90,7 +90,9 @@ function ready(app: ChildProcess): Promise<void> {
 async function requireFreePort(port: number) {
   const probe = createServer();
   await new Promise<void>((resolve, reject) => {
-    probe.once("error", () => reject(new Error(`Port ${port} is in use. Stop what uses it.`)));
+    probe.once("error", (error: NodeJS.ErrnoException) =>
+      reject(new Error(`Port ${port} cannot be used (${error.code}). Stop what uses it.`)),
+    );
     probe.listen(port, "127.0.0.1", resolve);
   });
   await new Promise((resolve) => probe.close(resolve));
