@@ -53,8 +53,11 @@ what is not finished are in `docs/security-and-privacy.md`.
 - **The visitor's address counts only with a secret** that our own proxy adds. Anyone
   can send headers, so without it nobody is told apart.
 - **Atlas may accept every address (`0.0.0.0/0`), but only once the app has its own
-  database user with the small role.** On 2026-12-30 it did not: the app logs in as an
-  Atlas administrator. The network must stay closed until that is fixed.
+  database user with the small role, and the other safeguards are confirmed.** On
+  2026-12-30 the app still logged in as an Atlas administrator. That is fixed: on
+  2027-01-01 it had its own user with the six rights and no others. A new password is
+  still needed, so the network stays closed. The list of safeguards is in
+  `docs/security-and-privacy.md`.
 - **If the database is down, checks stop,** because the limit can't be counted.
 
 ## Tests
