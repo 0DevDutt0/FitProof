@@ -20,43 +20,48 @@ export default async function startStack() {
   // hold real keys.
   for (const port of [APP_PORT, GROQ_PORT, MONGO_PORT]) await requireFreePort(port);
 
-  const stopGroq = await startFakeGroq(GROQ_PORT);
-  const mongo = await MongoMemoryServer.create({ instance: { port: MONGO_PORT } });
-
-  // New for every run. The tests play the part of the trusted proxy with the
-  // first, and find their own daily counter with the second.
-  process.env.E2E_PROXY_SECRET = randomBytes(32).toString("hex");
-  process.env.E2E_IP_HASH_SECRET = randomBytes(32).toString("hex");
-  const app = spawn(
-    process.execPath,
-    ["node_modules/next/dist/bin/next", "start", "-p", String(APP_PORT), "-H", "127.0.0.1"],
-    {
-      stdio: ["ignore", "pipe", "pipe"],
-      env: {
-        ...process.env,
-        // These win over .env.local, so no real key or database is ever used.
-        NODE_ENV: "production",
-        GROQ_BASE_URL: `http://127.0.0.1:${GROQ_PORT}`,
-        GROQ_API_KEY: "e2e-fake-groq-key",
-        MONGODB_URI: MONGO_URI,
-        IP_HASH_SECRET: process.env.E2E_IP_HASH_SECRET,
-        PROXY_SECRET: process.env.E2E_PROXY_SECRET,
-        NEXT_TELEMETRY_DISABLED: "1",
-      },
-    },
-  );
-
+  // Whatever has started is stopped again, newest first: at the end of the run,
+  // or at once when a later part fails to start.
+  const cleanups: (() => Promise<unknown>)[] = [];
   async function stop() {
-    if (app.exitCode === null) {
-      const exited = once(app, "exit");
-      app.kill();
-      await exited;
-    }
-    await stopGroq();
-    await mongo.stop();
+    for (const cleanup of cleanups.reverse()) await cleanup();
   }
 
   try {
+    cleanups.push(await startFakeGroq(GROQ_PORT));
+    const mongo = await MongoMemoryServer.create({ instance: { port: MONGO_PORT } });
+    cleanups.push(() => mongo.stop());
+
+    // New for every run. The tests play the part of the trusted proxy with the
+    // first, and find their own daily counter with the second.
+    process.env.E2E_PROXY_SECRET = randomBytes(32).toString("hex");
+    process.env.E2E_IP_HASH_SECRET = randomBytes(32).toString("hex");
+    const app = spawn(
+      process.execPath,
+      ["node_modules/next/dist/bin/next", "start", "-p", String(APP_PORT), "-H", "127.0.0.1"],
+      {
+        stdio: ["ignore", "pipe", "pipe"],
+        env: {
+          ...process.env,
+          // These win over .env.local, so no real key or database is ever used.
+          NODE_ENV: "production",
+          GROQ_BASE_URL: `http://127.0.0.1:${GROQ_PORT}`,
+          GROQ_API_KEY: "e2e-fake-groq-key",
+          MONGODB_URI: MONGO_URI,
+          IP_HASH_SECRET: process.env.E2E_IP_HASH_SECRET,
+          PROXY_SECRET: process.env.E2E_PROXY_SECRET,
+          NEXT_TELEMETRY_DISABLED: "1",
+        },
+      },
+    );
+    cleanups.push(async () => {
+      // One that a signal ended has no exit code, and will not exit again.
+      if (app.exitCode !== null || app.signalCode !== null) return;
+      const exited = once(app, "exit");
+      app.kill();
+      await exited;
+    });
+
     await ready(app);
   } catch (error) {
     await stop();
