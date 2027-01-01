@@ -13,7 +13,7 @@ need an exact quote from the resume. No quote means missing.
 | 3 | AI calls and retry. Gemini was removed in step 5 | Merged |
 | 4 | API route, limits, MongoDB | Merged |
 | 5 | The page, the review fixes, Groq as the only AI service | Merged |
-| 6 | Playwright end-to-end tests, GitHub Actions | Built, waiting for review. Not pushed or merged |
+| 6 | Playwright end-to-end tests, GitHub Actions | Merged, CI passes on GitHub. Review corrections await the owner |
 | 7 | Evaluation script | Not started |
 | 8 | README | Not started |
 | 9 | Deployment to Netlify Free | Only when the owner says the project is finished |
