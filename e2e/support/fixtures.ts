@@ -5,6 +5,7 @@ import { expect, test as base, type Page, type Route } from "@playwright/test";
 import { MongoClient, type Db } from "mongodb";
 import type { GroqRequest, Reply } from "./fake-groq";
 import { APP_URL, GROQ_URL, MONGO_URI } from "./settings";
+import { msUntilSafeFromMidnight } from "./utc-day";
 
 type Fixtures = {
   /** Plays the address our proxy would report. Each test is its own visitor. */
@@ -12,6 +13,8 @@ type Fixtures = {
   /** For the one test that visits another website. */
   otherSites: boolean;
   groqCase: (...replies: Reply[]) => Promise<GroqCase>;
+  /** Today's counter for this test's visitor, as the app stores it. 0 when there is none. */
+  countChecks: () => Promise<number>;
 };
 
 export type GroqCase = {
@@ -54,6 +57,26 @@ export const test = base.extend<Fixtures, { db: Db }>({
         jobPost: "Made-up job post\nMust know Go\nMust know Rust",
         requests: async () => (await fetch(url)).json() as Promise<GroqRequest[]>,
       };
+    });
+  },
+  // A test that counts checks starts far enough from midnight UTC to stay within
+  // one day. Close to midnight it first waits for the new day.
+  countChecks: async ({ db, visitor }, provide, testInfo) => {
+    const wait = msUntilSafeFromMidnight(Date.now(), testInfo.timeout + 5_000);
+    if (wait > 0) {
+      // The wait is not part of the test's own time. 0 means there is no limit.
+      if (testInfo.timeout > 0) testInfo.setTimeout(testInfo.timeout + wait);
+      await new Promise((resolve) => setTimeout(resolve, wait));
+    }
+    await provide(async () => {
+      const day = new Date().toISOString().slice(0, 10);
+      const code = createHmac("sha256", process.env.E2E_IP_HASH_SECRET!)
+        .update(`${day} ${visitor}`)
+        .digest("hex");
+      const visit = await db.collection<{ _id: string; count: number }>("visits").findOne({
+        _id: `${day}:${code}`,
+      });
+      return visit?.count ?? 0;
     });
   },
   // On every page: no script errors, nothing blocked by our security policy, and
@@ -119,18 +142,6 @@ export async function holdChecks(page: Page): Promise<Route[]> {
     held.push(route);
   });
   return held;
-}
-
-/** Today's counter for a visitor, as the app stores it. 0 when there is none. */
-export async function checksCounted(db: Db, visitor: string): Promise<number> {
-  const day = new Date().toISOString().slice(0, 10);
-  const code = createHmac("sha256", process.env.E2E_IP_HASH_SECRET!)
-    .update(`${day} ${visitor}`)
-    .digest("hex");
-  const visit = await db.collection<{ _id: string; count: number }>("visits").findOne({
-    _id: `${day}:${code}`,
-  });
-  return visit?.count ?? 0;
 }
 
 /** WCAG 2.0 to 2.2, levels A and AA, as far as axe can test them. */

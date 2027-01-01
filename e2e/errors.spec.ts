@@ -1,7 +1,6 @@
 import type { Page } from "@playwright/test";
 import { APP_URL } from "./support/settings";
 import {
-  checksCounted,
   expect,
   fillForm,
   GO_ANSWER,
@@ -109,8 +108,8 @@ test("an answer without requirements is a result, not an error", async ({ page, 
 test("the eleventh check of the day is refused before it reaches Groq", async ({
   page,
   groqCase,
-  db,
   visitor,
+  countChecks,
 }) => {
   const check = await groqCase(GO_ANSWER);
   const data = { resume: check.resume, jobPost: check.jobPost, confirmed: true };
@@ -122,7 +121,7 @@ test("the eleventh check of the day is refused before it reaches Groq", async ({
 
   await expect(problem(page)).toContainText("You have used today's 10 checks. Please come back tomorrow.");
   expect(await check.requests()).toHaveLength(10);
-  expect(await checksCounted(db, visitor)).toBe(11);
+  expect(await countChecks()).toBe(11);
   // Another visitor has a limit of their own.
   expect((await post({ "x-visitor-ip": `${visitor}-other` })).status()).toBe(200);
 });

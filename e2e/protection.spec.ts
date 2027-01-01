@@ -4,7 +4,7 @@
  */
 import { REQUEST_MAX_BYTES } from "../src/lib/schemas";
 import { APP_URL, GROQ_URL } from "./support/settings";
-import { checksCounted, expect, GO_ANSWER, openPage, test } from "./support/fixtures";
+import { expect, GO_ANSWER, openPage, test } from "./support/fixtures";
 
 test("every page and API answer carries the security headers", async ({ request }) => {
   for (const response of [
@@ -34,7 +34,7 @@ for (const [name, status, change] of [
   ["sent as plain text", 415, { origin: APP_URL, "content-type": "text/plain" }],
   ["that is too large", 413, { origin: APP_URL }],
 ] as const) {
-  test(`a request ${name} is refused and costs nothing`, async ({ request, groqCase, db, visitor }) => {
+  test(`a request ${name} is refused and costs nothing`, async ({ request, groqCase, countChecks }) => {
     const check = await groqCase(GO_ANSWER);
     const padding = status === 413 ? "x".repeat(REQUEST_MAX_BYTES) : "";
     const body = JSON.stringify({ resume: check.resume + padding, jobPost: check.jobPost, confirmed: true });
@@ -46,14 +46,14 @@ for (const [name, status, change] of [
 
     expect(response.status()).toBe(status);
     expect(await check.requests()).toEqual([]);
-    expect(await checksCounted(db, visitor)).toBe(0);
+    expect(await countChecks()).toBe(0);
   });
 }
 
 test.describe("another website in the visitor's browser", () => {
   test.use({ otherSites: true });
 
-  test("cannot run a check or use up the visitor's limit", async ({ page, groqCase, db, visitor }) => {
+  test("cannot run a check or use up the visitor's limit", async ({ page, groqCase, countChecks }) => {
     const check = await groqCase(GO_ANSWER);
     const body = JSON.stringify({ resume: check.resume, jobPost: check.jobPost, confirmed: true });
     await page.goto(`${GROQ_URL}/other-website`);
@@ -78,7 +78,7 @@ test.describe("another website in the visitor's browser", () => {
     expect(await send({ mode: "cors", type: "application/json" })).toBe("blocked");
 
     expect(await check.requests()).toEqual([]);
-    expect(await checksCounted(db, visitor)).toBe(0);
+    expect(await countChecks()).toBe(0);
   });
 });
 

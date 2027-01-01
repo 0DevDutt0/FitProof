@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { SERVER_LOG } from "./support/settings";
 import {
-  checksCounted,
   expect,
   fillForm,
   GO_ANSWER,
@@ -42,6 +41,7 @@ for (const [outcome, reply] of [
     groqCase,
     db,
     visitor,
+    countChecks,
   }) => {
     const check = await groqCase(reply);
     await openPage(page);
@@ -50,7 +50,7 @@ for (const [outcome, reply] of [
     await expect(results(page).or(problem(page))).toBeVisible();
 
     // The check did reach the database, so the search below has something to search.
-    expect(await checksCounted(db, visitor)).toBe(1);
+    expect(await countChecks()).toBe(1);
     const stored: unknown[] = [];
     for (const { name } of await db.listCollections().toArray()) {
       stored.push(...(await db.collection(name).find().toArray()));
